@@ -14,33 +14,85 @@ python clients ──► Event Gateway (OpenShift) ──► Confluent Cloud   (
 
 | Path | Purpose |
 |------|---------|
-| [`app_code/`](app_code/) | Python publishers and consumers (see [`how2run.md`](app_code/how2run.md)) |
+| [`app_code/`](app_code/) | Python publishers and consumers |
 | [`app_code/.env.example`](app_code/.env.example) | Template for connection settings, one block per destination |
-| [`schemas/`](schemas/) | Sample records and Avro schemas for `customer_data` and `transaction` |
-| [`ocp/egw-confluent-saas.yaml`](ocp/egw-confluent-saas.yaml) | `EventGateway` custom resource (and manager API key secret) for OpenShift |
+| [`app_code/resources/banking-transactions.json`](app_code/resources/banking-transactions.json) | ShadowTraffic generator config / reference for the transaction record shape (credentials are placeholders) |
+| [`topics_schemas/`](topics_schemas/) | Sample records and Avro schemas for `customer_data` and `transaction` |
+| `infra-event-gateway/` | `EventGateway` custom resource for OpenShift. Git-ignored locally because it contains the manager API key |
 
-## Quick start
+## Prerequisites in Confluent Cloud
+
+- Topics `transaction` and `customer_data` must already exist.
+- The API key needs write access on the topic to produce.
+- To consume, it needs read access on the topic and on the consumer group
+  (`transaction-consumer-group` or `cus-consumer-group`).
+  Missing group access gives `GROUP_AUTHORIZATION_FAILED`.
+
+## Set up
+
+All commands run from `app_code/`.
 
 ```
 cd app_code
-python3 -m venv .venv && source .venv/bin/activate
+python3 -m venv .venv
+source .venv/bin/activate
 pip install -r requirements.txt
-cp .env.example .env        # then fill in the values
-
-python transaction_publisher.py -n 5                       # raw Confluent cluster
-python transaction_consumer.py --max-messages 5
-python customer_publisher.py -n 5 --dest gateway           # via the event gateway
-python customer_consumer.py --dest gateway --max-messages 5
-python transaction_publisher.py -n 5 --dest default --dest gateway   # both
+cp .env.example .env        # then fill in the values; never commit .env
 ```
 
-Every script accepts `--dest NAME`. `default` uses the `KAFKA_*` variables; any other name
-(e.g. `gateway`) uses `GATEWAY_KAFKA_*`. Connection settings are never inherited between
-destinations. Full details, prerequisites and consumer options are in
-[`app_code/how2run.md`](app_code/how2run.md).
+## Destinations (raw Confluent cluster vs. event gateway)
+
+Every script takes `--dest NAME` to choose the target cluster.
+
+- `default` (or no `--dest`): plain `KAFKA_*` variables, i.e. the raw Confluent cluster.
+- any other name, e.g. `gateway`: `GATEWAY_KAFKA_*` variables (NAME upper-cased).
+  Bootstrap, credentials, security protocol, SASL mechanism, CA file and TLS verify are
+  **never** inherited from the default destination. Topic and group names fall back to the
+  plain variables unless overridden (`GATEWAY_KAFKA_TOPIC`, `GATEWAY_CUSTOMER_TOPIC`, ...).
+- `KAFKA_DEST=gateway` in `.env` changes the destination used when `--dest` is omitted.
+- You can define as many destinations as you like (`FOO_KAFKA_*` -> `--dest foo`).
+
+Per-destination settings: `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_SECURITY_PROTOCOL`
+(default `SASL_SSL`), `KAFKA_SASL_MECHANISM` (default `PLAIN`), `KAFKA_API_KEY`,
+`KAFKA_API_SECRET`, `KAFKA_SSL_CA_LOCATION`, `KAFKA_SSL_VERIFY` (default `true`),
+`KAFKA_TOPIC`, `KAFKA_GROUP_ID`, `KAFKA_AUTO_OFFSET_RESET`, `CUSTOMER_TOPIC`,
+`CUSTOMER_GROUP_ID`.
+
+## Transactions (topic `transaction`, group `transaction-consumer-group`)
+
+```
+python transaction_publisher.py            # publish 100 messages
+python transaction_publisher.py -n 250     # publish 250 messages
+python transaction_consumer.py --max-messages 5
+
+# Pick a destination
+python transaction_publisher.py -n 5 --dest gateway
+python transaction_consumer.py --dest gateway --max-messages 5
+
+# Publish the same count to several destinations (each gets its own distinct messages)
+python transaction_publisher.py -n 5 --dest default --dest gateway
+```
+
+## Customers (topic `customer_data`, group `cus-consumer-group`)
+
+```
+python customer_publisher.py               # publish 100 messages
+python customer_publisher.py -n 5          # publish 5 messages
+python customer_consumer.py --max-messages 5
+python customer_publisher.py -n 5 --dest default --dest gateway
+python customer_consumer.py --dest gateway --max-messages 5
+```
+
+## Consumer options
+
+- `--max-messages N` stops after N messages.
+- `--timeout S` stops after S seconds with no new message.
+- Ctrl+C stops at any time.
 
 ## Notes
 
 - All customer data is synthetic (fake SSNs, phones, emails).
+- A consumer group remembers its offsets. To re-read old messages, use a new group ID
+  (and grant the key access to it).
 - Never commit credentials. [`.gitignore`](.gitignore) excludes `.env`, `license.env` and
   `app_code/notes.txt`; only `.env.example` is tracked.

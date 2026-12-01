@@ -4,7 +4,7 @@ Connection details are read from the .env file in this directory.
 
 Destinations: use --dest NAME (repeatable) to pick where to publish, e.g. the raw
 Confluent cluster and an event gateway. NAME "default" (or no --dest) uses the plain
-KAFKA_* variables; any other NAME uses <NAME>_KAFKA_* (see how2run.md).
+KAFKA_* variables; any other NAME uses <NAME>_KAFKA_* (see README.md).
 
 Usage:
     python transaction_publisher.py            # publishes 100 messages

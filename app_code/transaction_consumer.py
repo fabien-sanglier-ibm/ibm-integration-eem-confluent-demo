@@ -2,7 +2,7 @@
 
 Connection details are read from the .env file in this directory.
 Use --dest NAME to consume from a specific destination (e.g. the raw Confluent
-cluster or an event gateway); see how2run.md.
+cluster or an event gateway); see README.md.
 
 Usage:
     python transaction_consumer.py                    # runs until Ctrl+C

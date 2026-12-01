@@ -1,0 +1,110 @@
+{
+  "generators": [
+    {
+      "topic": "transaction",
+      "key": {
+        "_gen": "uuid"
+      },
+      "value": {
+        "transactionId": {
+          "_gen": "uuid"
+        },
+        "customerId": {
+          "_gen": "uuid"
+        },
+        "customerName": {
+          "_gen": "string",
+          "expr": "#{Name.fullName}"
+        },
+        "accountId": {
+          "_gen": "uuid"
+        },
+        "accountType": {
+          "_gen": "weightedOneOf",
+          "choices": [
+            { "weight": 50, "value": "checking" },
+            { "weight": 30, "value": "savings" },
+            { "weight": 20, "value": "credit" }
+          ]
+        },
+        "type": {
+          "_gen": "weightedOneOf",
+          "choices": [
+            { "weight": 70, "value": "debit" },
+            { "weight": 30, "value": "credit" }
+          ]
+        },
+        "channel": {
+          "_gen": "weightedOneOf",
+          "choices": [
+            { "weight": 40, "value": "card" },
+            { "weight": 25, "value": "ach" },
+            { "weight": 15, "value": "online" },
+            { "weight": 10, "value": "atm" },
+            { "weight": 10, "value": "wire" }
+          ]
+        },
+        "merchant": {
+          "_gen": "string",
+          "expr": "#{Company.name}"
+        },
+        "category": {
+          "_gen": "oneOf",
+          "choices": [
+            "groceries",
+            "dining",
+            "fuel",
+            "travel",
+            "utilities",
+            "payroll",
+            "transfer",
+            "atm-withdrawal",
+            "subscription"
+          ]
+        },
+        "amount": {
+          "_gen": "normalDistribution",
+          "mean": 85,
+          "sd": 40,
+          "decimals": 2
+        },
+        "currency": "USD",
+        "status": {
+          "_gen": "weightedOneOf",
+          "choices": [
+            { "weight": 90, "value": "posted" },
+            { "weight": 7, "value": "pending" },
+            { "weight": 3, "value": "declined" }
+          ]
+        },
+        "timestamp": {
+          "_gen": "formatDateTime",
+          "ms": {
+            "_gen": "now"
+          },
+          "format": "yyyy-MM-dd'T'HH:mm:ss.SSS'Z'"
+        }
+      }
+    }
+  ],
+  "connections": {
+    "confluentCloud": {
+      "kind": "kafka",
+      "topicPolicy": {
+        "policy": "manual"
+      },
+      "producerConfigs": {
+        "bootstrap.servers": "<CLUSTER>.confluent.cloud:9092",
+        "security.protocol": "SASL_SSL",
+        "sasl.mechanism": "PLAIN",
+        "sasl.jaas.config": "org.apache.kafka.common.security.plain.PlainLoginModule required username=\"<CONFLUENT_API_KEY>\" password=\"<CONFLUENT_API_SECRET>\";",
+        "client.dns.lookup": "use_all_dns_ips",
+        "ssl.endpoint.identification.algorithm": "https",
+        "acks": "all",
+        "enable.idempotence": "false",
+        "key.serializer": "io.shadowtraffic.kafka.serdes.JsonSerializer",
+        "value.serializer": "io.shadowtraffic.kafka.serdes.JsonSerializer"
+      }
+    }
+  }
+}
