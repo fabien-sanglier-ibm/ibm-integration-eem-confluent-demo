@@ -1,0 +1,15 @@
+{
+    "transactionId": "9deb6044-7473-4254-884f-9803bfdf9d25",
+    "customerId": "b081a746-823e-4221-b6e0-398d958ecabd",
+    "customerName": "Andrew Haley",
+    "accountId": "af3b95ce-a2a1-4490-a1fa-e5035e9780f5",
+    "accountType": "checking",
+    "type": "debit",
+    "channel": "card",
+    "merchant": "Goodwin Inc",
+    "category": "utilities",
+    "amount": 109.52,
+    "currency": "USD",
+    "status": "posted",
+    "timestamp": "2026-11-30T20:30:25.625Z"
+}

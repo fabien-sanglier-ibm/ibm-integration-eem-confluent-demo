@@ -1,0 +1,145 @@
+{
+  "type": "record",
+  "name": "CustomerEvent",
+  "namespace": "com.example.events.customer",
+  "doc": "Kafka event schema for a customer profile or customer lifecycle event using string dates/timestamps.",
+  "fields": [
+    {
+      "name": "customerId",
+      "type": "string",
+      "doc": "Unique customer identifier (e.g., CUST-158832)."
+    },
+    {
+      "name": "firstName",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "middleName",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "lastName",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "dateOfBirth",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "ISO-8601 date string in UTC (e.g., 1946-04-12)."
+    },
+    {
+      "name": "gender",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "Known values: FEMALE, MALE, NON_BINARY, OTHER, UNDISCLOSED."
+    },
+    {
+      "name": "ssn",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "Sensitive PII; consider encrypting, tokenizing, or omitting in downstream events."
+    },
+    {
+      "name": "email",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "mobilePhone",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "homePhone",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "addressLine1",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "addressLine2",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "city",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "state",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "postalCode",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "country",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "ISO 3166-1 alpha-2 country code (e.g., US)."
+    },
+    {
+      "name": "employmentStatus",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "Known values: EMPLOYED, SELF_EMPLOYED, UNEMPLOYED, RETIRED, STUDENT, OTHER."
+    },
+    {
+      "name": "employer",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "annualIncome",
+      "type": ["null", "double"],
+      "default": null
+    },
+    {
+      "name": "kycStatus",
+      "type": "string",
+      "doc": "Known values: PENDING, VERIFIED, REJECTED, EXPIRED, REVIEW_REQUIRED."
+    },
+    {
+      "name": "customerSince",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "ISO-8601 date string in UTC (e.g., 2012-05-20)."
+    },
+    {
+      "name": "segment",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "Known values: RETAIL, SMALL_BUSINESS, MID_MARKET, ENTERPRISE, WEALTH."
+    },
+    {
+      "name": "preferredContact",
+      "type": ["null", "string"],
+      "default": null,
+      "doc": "Known values: EMAIL, SMS, PHONE, MAIL, PUSH."
+    },
+    {
+      "name": "marketingOptIn",
+      "type": "boolean"
+    },
+    {
+      "name": "createdAt",
+      "type": "string",
+      "doc": "UTC ISO-8601 datetime string (e.g., 2026-11-30T22:01:01.649Z)."
+    },
+    {
+      "name": "updatedAt",
+      "type": "string",
+      "doc": "UTC ISO-8601 datetime string (e.g., 2026-11-30T22:01:01.649Z)."
+    }
+  ]
+}

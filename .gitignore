@@ -1,0 +1,19 @@
+# Secrets and local config (keep .env.example)
+.env
+.env.*
+!.env.example
+license.env
+app_code/notes.txt
+infra-event-gateway
+
+# Python
+.venv/
+venv/
+__pycache__/
+*.py[cod]
+
+# Bob / IDE / OS
+.bob/
+.vscode/
+.idea/
+.DS_Store

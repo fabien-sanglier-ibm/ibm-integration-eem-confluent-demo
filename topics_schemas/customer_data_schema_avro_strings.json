@@ -1,0 +1,133 @@
+{
+  "type": "record",
+  "name": "CustomerEvent",
+  "namespace": "com.example.events.customer",
+  "doc": "Temporary all-string Avro schema for CustomerEvent to isolate gateway format compatibility.",
+  "fields": [
+    {
+      "name": "customerId",
+      "type": "string"
+    },
+    {
+      "name": "firstName",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "middleName",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "lastName",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "dateOfBirth",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "gender",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "ssn",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "email",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "mobilePhone",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "homePhone",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "addressLine1",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "addressLine2",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "city",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "state",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "postalCode",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "country",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "employmentStatus",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "employer",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "annualIncome",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "kycStatus",
+      "type": "string"
+    },
+    {
+      "name": "customerSince",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "segment",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "preferredContact",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "marketingOptIn",
+      "type": "string"
+    },
+    {
+      "name": "createdAt",
+      "type": "string"
+    },
+    {
+      "name": "updatedAt",
+      "type": "string"
+    }
+  ]
+}

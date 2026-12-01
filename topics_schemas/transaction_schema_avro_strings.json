@@ -1,0 +1,65 @@
+{
+  "type": "record",
+  "name": "TransactionEvent",
+  "namespace": "com.example.events.transaction",
+  "doc": "Temporary all-string Avro schema for TransactionEvent to isolate gateway format compatibility.",
+  "fields": [
+    {
+      "name": "transactionId",
+      "type": "string"
+    },
+    {
+      "name": "customerId",
+      "type": "string"
+    },
+    {
+      "name": "customerName",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "accountId",
+      "type": "string"
+    },
+    {
+      "name": "accountType",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "type",
+      "type": "string"
+    },
+    {
+      "name": "channel",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "merchant",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "category",
+      "type": ["null", "string"],
+      "default": null
+    },
+    {
+      "name": "amount",
+      "type": "string"
+    },
+    {
+      "name": "currency",
+      "type": "string"
+    },
+    {
+      "name": "status",
+      "type": "string"
+    },
+    {
+      "name": "timestamp",
+      "type": "string"
+    }
+  ]
+}
