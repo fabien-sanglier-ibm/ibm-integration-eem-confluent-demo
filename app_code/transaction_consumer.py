@@ -16,9 +16,9 @@ import json
 import sys
 import time
 
-from confluent_kafka import Consumer, KafkaError
+from confluent_kafka import OFFSET_BEGINNING, OFFSET_END, Consumer, KafkaError, TopicPartition
 
-from transaction_publisher import ENV_FILE, build_client_config, dest_env, load_connection_config
+from transaction_publisher import ENV_FILE, build_client_config, load_connection_config
 
 
 FATAL_ERRORS = {
@@ -37,28 +37,70 @@ class ConsumerFatalError(Exception):
 class TransactionConsumer:
     """Subscribes to the transaction topic and prints each message."""
 
-    def __init__(self, cfg: dict, topic=None, group_id="transaction-consumer-group",
-                 auto_offset_reset="earliest"):
+    entity = "transaction"
+
+    def __init__(self, cfg: dict, debug: bool = False):
         self.dest = cfg["dest"]
-        self.topic = topic or cfg["topic"]
-        self._consumer = Consumer({
+        self.topic = cfg["topic"]
+        self.use_group = cfg["use_group"]
+        self._offset_reset = cfg["offset_reset"]
+        conf = {
             **build_client_config(cfg),
-            "group.id": group_id,
-            "auto.offset.reset": auto_offset_reset,
-        })
+            "group.id": cfg["group_id"],
+            "auto.offset.reset": cfg["offset_reset"],
+        }
+        if not self.use_group:
+            conf["enable.auto.commit"] = False
+        if debug:
+            self._print_debug(cfg, conf)
+        self._consumer = Consumer(conf)
+
+    @staticmethod
+    def _print_debug(cfg: dict, conf: dict) -> None:
+        """Show the resolved settings (secrets masked) so env var mix-ups are visible."""
+        key = cfg["api_key"]
+        print(
+            "[debug] resolved settings:\n"
+            f"  dest={cfg['dest']} entity={cfg['entity']} action={cfg['action']}\n"
+            f"  topic={cfg['topic']}\n"
+            f"  use_group={cfg['use_group']} group.id={conf['group.id']}"
+            f"{'' if cfg['use_group'] else '  (ignored: partitions are assigned directly)'}\n"
+            f"  auto.offset.reset={cfg['offset_reset']}\n"
+            f"  security.protocol={conf['security.protocol']} "
+            f"sasl.mechanisms={conf.get('sasl.mechanisms')}\n"
+            f"  sasl.username={key[:8]}...{key[-4:]} (len {len(key)}) "
+            f"password len={len(cfg['api_secret'])}\n"
+            f"  ssl.ca.location={conf.get('ssl.ca.location')}\n"
+            f"  bootstrap={cfg['bootstrap_servers'].split(',')[0]} "
+            f"(+{len(cfg['bootstrap_servers'].split(',')) - 1} more)",
+            file=sys.stderr,
+        )
 
     @classmethod
-    def from_env(cls, dest=None) -> "TransactionConsumer":
-        cfg = load_connection_config(ENV_FILE, dest)
-        return cls(
-            cfg,
-            group_id=dest_env("KAFKA_GROUP_ID", cfg["dest"], "transaction-consumer-group"),
-            auto_offset_reset=dest_env("KAFKA_AUTO_OFFSET_RESET", cfg["dest"], "earliest"),
-        )
+    def from_env(cls, dest=None, debug: bool = False) -> "TransactionConsumer":
+        return cls(load_connection_config(ENV_FILE, dest, cls.entity, "consume"), debug)
+
+    def _assign_all_partitions(self):
+        """Read every partition directly, without joining a consumer group.
+
+        Needed when the endpoint (e.g. an event gateway virtual topic) does not allow
+        group coordination. Offsets are not committed, so each run starts from
+        auto.offset.reset (earliest = beginning of the topic, latest = new messages only).
+        """
+        md = self._consumer.list_topics(self.topic, timeout=15)
+        topic_md = md.topics.get(self.topic)
+        if topic_md is None or topic_md.error is not None:
+            raise ConsumerFatalError(f"Topic '{self.topic}' not found or not accessible: "
+                                     f"{topic_md.error if topic_md else 'unknown'}")
+        start = OFFSET_END if self._offset_reset == "latest" else OFFSET_BEGINNING
+        self._consumer.assign([TopicPartition(self.topic, p, start) for p in topic_md.partitions])
 
     def consume(self, max_messages=None, idle_timeout=None) -> int:
         """Print messages until Ctrl+C, max_messages, or idle_timeout seconds without data."""
-        self._consumer.subscribe([self.topic])
+        if self.use_group:
+            self._consumer.subscribe([self.topic])
+        else:
+            self._assign_all_partitions()
         count = 0
         last_message = time.monotonic()
         try:
@@ -73,6 +115,8 @@ class TransactionConsumer:
                     err = msg.error()
                     if err.code() == KafkaError._PARTITION_EOF:
                         continue
+                    if not self.use_group and err.code() == KafkaError.GROUP_AUTHORIZATION_FAILED:
+                        continue  # no group is used, so the coordinator lookup is irrelevant
                     if err.code() in FATAL_ERRORS or err.fatal():
                         raise ConsumerFatalError(self._explain(err))
                     print(f"Consumer error (continuing): {err}", file=sys.stderr)
@@ -119,12 +163,14 @@ def add_consume_args(parser: argparse.ArgumentParser) -> None:
                         help="stop after this many seconds without a message")
     parser.add_argument("-d", "--dest", default=None, metavar="NAME",
                         help="destination to consume from (default: $KAFKA_DEST or 'default')")
+    parser.add_argument("--debug", action="store_true",
+                        help="print the resolved settings (secrets masked) before connecting")
 
 
 def run_consume(args, build_consumer) -> int:
     """Build a consumer from args and run it, mapping errors to exit codes."""
     try:
-        consumer = build_consumer(args.dest)
+        consumer = build_consumer(args.dest, args.debug)
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 1

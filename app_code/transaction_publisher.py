@@ -6,6 +6,10 @@ Destinations: use --dest NAME (repeatable) to pick where to publish, e.g. the ra
 Confluent cluster and an event gateway. NAME "default" (or no --dest) uses the plain
 KAFKA_* variables; any other NAME uses <NAME>_KAFKA_* (see README.md).
 
+Each of the four roles (transaction/customer x publish/consume) can have its own API
+key/secret, topic and group id: <DEST>_<ENTITY>_<ACTION>_<SETTING>, e.g.
+GATEWAY_TRANSACTION_CONSUME_API_KEY (see README.md).
+
 Usage:
     python transaction_publisher.py            # publishes 100 messages
     python transaction_publisher.py -n 250     # publishes 250 messages
@@ -40,6 +44,21 @@ CATEGORIES = [
 ]
 
 
+# Per entity: (topic var, default topic, group var, default group). These are the
+# settings used when no role-specific <DEST>_<ENTITY>_<ACTION>_* variable is set.
+ENTITIES = {
+    "transaction": ("KAFKA_TOPIC", "transaction", "KAFKA_GROUP_ID", "transaction-consumer-group"),
+    "customer": ("CUSTOMER_TOPIC", "customer_data", "CUSTOMER_GROUP_ID", "cus-consumer-group"),
+}
+
+
+def _prefix(dest: str | None, *parts: str) -> str:
+    """Upper-cased env var prefix: <DEST>_<parts...>_ (no DEST part for 'default')."""
+    names = [] if not dest or dest.lower() == DEFAULT_DEST else [dest]
+    names += parts
+    return re.sub(r"[^A-Z0-9]", "_", "_".join(names).upper()) + "_" if names else ""
+
+
 def dest_env(name: str, dest: str | None = None, default: str = "", strict: bool = False) -> str:
     """Read env var `name` for a destination.
 
@@ -48,37 +67,70 @@ def dest_env(name: str, dest: str | None = None, default: str = "", strict: bool
     gateway destination can never silently reuse the Confluent endpoint or credentials.
     """
     if dest and dest.lower() != DEFAULT_DEST:
-        prefix = re.sub(r"[^A-Z0-9]", "_", dest.upper()) + "_"
-        value = os.getenv(prefix + name, "").strip()
+        value = os.getenv(_prefix(dest) + name, "").strip()
         if value or strict:
             return value
     return os.getenv(name, default).strip()
 
 
-def load_connection_config(env_file: Path = ENV_FILE, dest: str | None = None) -> dict:
-    """Read connection settings for `dest` from .env and return them as a dict."""
+def role_env(name: str, dest: str | None, entity: str, action: str | None) -> str:
+    """Read `<DEST>_<ENTITY>_<ACTION>_<name>` (no DEST part for 'default'); "" if unset."""
+    if not action:
+        return ""
+    return os.getenv(_prefix(dest, entity, action) + name, "").strip()
+
+
+def load_connection_config(env_file: Path = ENV_FILE, dest: str | None = None,
+                           entity: str = "transaction", action: str | None = None) -> dict:
+    """Read connection settings for `dest` and one role (entity + action) from .env.
+
+    Lookup order for the API key/secret (always as a pair, never from another destination):
+      1. <DEST>_<ENTITY>_<ACTION>_API_KEY / _API_SECRET
+      2. <DEST>_KAFKA_API_KEY / _API_SECRET          (plain KAFKA_* for 'default')
+    Lookup order for topic, group id and use-group:
+      1. <DEST>_<ENTITY>_<ACTION>_TOPIC / _GROUP_ID / _USE_GROUP
+      2. the destination-level variable (KAFKA_TOPIC / CUSTOMER_TOPIC, KAFKA_GROUP_ID /
+         CUSTOMER_GROUP_ID, KAFKA_USE_GROUP), then the plain one, then the built-in default.
+    """
     load_dotenv(env_file)
     dest = dest or os.getenv("KAFKA_DEST", DEFAULT_DEST).strip() or DEFAULT_DEST
+    topic_var, topic_default, group_var, group_default = ENTITIES[entity]
+
+    def role(name):
+        return role_env(name, dest, entity, action)
+
+    api_key, api_secret = role("API_KEY"), role("API_SECRET")
+    if not (api_key or api_secret):
+        api_key = dest_env("KAFKA_API_KEY", dest, strict=True)
+        api_secret = dest_env("KAFKA_API_SECRET", dest, strict=True)
+    use_group = role("USE_GROUP") or dest_env("KAFKA_USE_GROUP", dest, "true")
     cfg = {
         "dest": dest,
+        "entity": entity,
+        "action": action,
         "bootstrap_servers": dest_env("KAFKA_BOOTSTRAP_SERVERS", dest, strict=True),
         "security_protocol": dest_env("KAFKA_SECURITY_PROTOCOL", dest, "SASL_SSL").upper(),
         "sasl_mechanism": dest_env("KAFKA_SASL_MECHANISM", dest, "PLAIN").upper(),
-        "api_key": dest_env("KAFKA_API_KEY", dest, strict=True),
-        "api_secret": dest_env("KAFKA_API_SECRET", dest, strict=True),
+        "api_key": api_key,
+        "api_secret": api_secret,
         "ssl_ca_location": dest_env("KAFKA_SSL_CA_LOCATION", dest, strict=True),
         "ssl_verify": dest_env("KAFKA_SSL_VERIFY", dest, "true").lower() not in ("false", "0", "no"),
-        "topic": dest_env("KAFKA_TOPIC", dest, "transaction"),
+        "topic": role("TOPIC") or dest_env(topic_var, dest, topic_default),
+        "group_id": role("GROUP_ID") or dest_env(group_var, dest, group_default),
+        "use_group": use_group.lower() not in ("false", "0", "no"),
+        "offset_reset": dest_env("KAFKA_AUTO_OFFSET_RESET", dest, "earliest"),
     }
-    required = [("KAFKA_BOOTSTRAP_SERVERS", "bootstrap_servers")]
-    if cfg["security_protocol"].startswith("SASL"):
-        required += [("KAFKA_API_KEY", "api_key"), ("KAFKA_API_SECRET", "api_secret")]
-    missing = [name for name, var in required if not cfg[var]]
+    dest_level = _prefix(dest) + "KAFKA_"
+    missing = []
+    if not cfg["bootstrap_servers"]:
+        missing.append(dest_level + "BOOTSTRAP_SERVERS")
+    if cfg["security_protocol"].startswith("SASL") and not (api_key and api_secret):
+        scoped = _prefix(dest, entity, action) if action else dest_level
+        missing.append(f"API key and secret ({scoped}API_KEY/{scoped}API_SECRET, "
+                       f"or {dest_level}API_KEY/{dest_level}API_SECRET)")
     if missing:
-        where = "" if dest.lower() == DEFAULT_DEST else f"{re.sub(r'[^A-Z0-9]', '_', dest.upper())}_"
-        raise ValueError(
-            f"Destination '{dest}': missing required settings in {env_file}: "
-            + ", ".join(where + m for m in missing))
+        raise ValueError(f"Destination '{dest}': missing required settings in {env_file}: "
+                         + "; ".join(missing))
     return cfg
 
 
@@ -120,7 +172,7 @@ class TransactionPublisher:
 
     @classmethod
     def from_env(cls, env_file: Path = ENV_FILE, dest: str | None = None) -> "TransactionPublisher":
-        return cls(load_connection_config(env_file, dest))
+        return cls(load_connection_config(env_file, dest, "transaction", "publish"))
 
     def generate_transaction(self) -> dict:
         """Build one record shaped like banking-transactions.json."""
@@ -196,20 +248,14 @@ def add_publish_args(parser: argparse.ArgumentParser) -> None:
     )
 
 
-def run_publish(args, parser, publisher_cls, topic_var: str | None = None,
-                topic_default: str | None = None) -> int:
-    """Publish args.count messages to every requested destination.
-
-    topic_var/topic_default override the topic (instead of KAFKA_TOPIC) for subclasses.
-    """
+def run_publish(args, parser, publisher_cls, entity: str = "transaction") -> int:
+    """Publish args.count messages of `entity` to every requested destination."""
     if args.count < 1:
         parser.error("--count must be >= 1")
     exit_code = 0
     for dest in args.dest or [None]:
         try:
-            cfg = load_connection_config(dest=dest)
-            topic = dest_env(topic_var, cfg["dest"], topic_default) if topic_var else None
-            publisher = publisher_cls(cfg, topic)
+            publisher = publisher_cls(load_connection_config(dest=dest, entity=entity, action="publish"))
         except ValueError as exc:
             print(exc, file=sys.stderr)
             return 1

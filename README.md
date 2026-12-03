@@ -55,8 +55,30 @@ Every script takes `--dest NAME` to choose the target cluster.
 Per-destination settings: `KAFKA_BOOTSTRAP_SERVERS`, `KAFKA_SECURITY_PROTOCOL`
 (default `SASL_SSL`), `KAFKA_SASL_MECHANISM` (default `PLAIN`), `KAFKA_API_KEY`,
 `KAFKA_API_SECRET`, `KAFKA_SSL_CA_LOCATION`, `KAFKA_SSL_VERIFY` (default `true`),
-`KAFKA_TOPIC`, `KAFKA_GROUP_ID`, `KAFKA_AUTO_OFFSET_RESET`, `CUSTOMER_TOPIC`,
-`CUSTOMER_GROUP_ID`.
+`KAFKA_TOPIC`, `KAFKA_GROUP_ID`, `KAFKA_USE_GROUP` (default `true`),
+`KAFKA_AUTO_OFFSET_RESET`, `CUSTOMER_TOPIC`, `CUSTOMER_GROUP_ID`.
+
+### Event gateway: consume only, no consumer group
+
+Gateway virtual topics are read-only (publishing returns `TOPIC_AUTHORIZATION_FAILED`), and
+the gateway credentials may not be allowed to use consumer groups (`GROUP_AUTHORIZATION_FAILED`).
+Set `GATEWAY_KAFKA_USE_GROUP=false` and the consumers read all partitions directly instead of
+joining a group. Offsets are not committed, so every run starts at `KAFKA_AUTO_OFFSET_RESET`
+(`earliest` = from the beginning of the topic). Publish through the raw cluster
+(`--dest default`) and consume through the gateway (`--dest gateway`).
+
+### Event gateway TLS certificate
+
+The gateway uses a self-signed CA. Save its PEM certificate (the
+`-----BEGIN CERTIFICATE-----` ... `-----END CERTIFICATE-----` block from the
+`.properties` file that Event Endpoint Management generates) to a file and point to it:
+
+```
+GATEWAY_KAFKA_SSL_CA_LOCATION=certs/gateway-ca.pem
+```
+
+Relative paths are resolved from where you run the script (`app_code/`). `certs/`,
+`.credentials.properties` and any `*.properties` file are git-ignored.
 
 ## Transactions (topic `transaction`, group `transaction-consumer-group`)
 

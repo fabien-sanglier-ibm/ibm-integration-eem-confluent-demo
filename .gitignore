@@ -17,3 +17,6 @@ __pycache__/
 .vscode/
 .idea/
 .DS_Store
+
+# Gateway CA certificate (environment-specific)
+app_code/certs/
