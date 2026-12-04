@@ -17,7 +17,7 @@ python clients ──► Event Gateway (OpenShift) ──► Confluent Cloud   (
 | [`app_code/`](app_code/) | Python publishers and consumers |
 | [`app_code/.env.example`](app_code/.env.example) | Template for connection settings, one block per destination |
 | [`app_code/resources/banking-transactions.json`](app_code/resources/banking-transactions.json) | ShadowTraffic generator config / reference for the transaction record shape (credentials are placeholders) |
-| [`topics_schemas/`](topics_schemas/) | Sample records and Avro schemas for `customer_data` and `transaction` |
+| [`topics_schemas/`](topics_schemas/) | Sample records and Avro schemas for `customer_data` and `transaction` (see below which one to use) |
 | `infra-event-gateway/` | `EventGateway` custom resource for OpenShift. Git-ignored locally because it contains the manager API key |
 
 ## Prerequisites in Confluent Cloud
@@ -27,6 +27,21 @@ python clients ──► Event Gateway (OpenShift) ──► Confluent Cloud   (
 - To consume, it needs read access on the topic and on the consumer group
   (`transaction-consumer-group` or `cus-consumer-group`).
   Missing group access gives `GROUP_AUTHORIZATION_FAILED`.
+
+## Schemas for Event Endpoint Management
+
+The publishers write **plain JSON text** to Kafka (no Avro binary, no Schema Registry). To
+describe that data in EEM, use the schemas in `topics_schemas/` ending in `_avro_required.json`
+and choose the message format **Avro encoded JSON**:
+
+- [`customer_data_schema_avro_required.json`](topics_schemas/customer_data_schema_avro_required.json)
+- [`transaction_schema_avro_required.json`](topics_schemas/transaction_schema_avro_required.json)
+
+Do not use **Avro encoded binary**: the stored messages are not binary. Do not use the
+`_simpler` / `_avro` / `_strings` variants either. Avro's JSON encoding writes a nullable
+field (`["null","string"]`) as `{"string": "value"}`, so those schemas cannot decode the
+plain JSON the publishers send, and the gateway returns messages with empty values. The
+`_avro_required` schemas have no nullable fields, which makes the same plain JSON valid.
 
 ## Set up
 
