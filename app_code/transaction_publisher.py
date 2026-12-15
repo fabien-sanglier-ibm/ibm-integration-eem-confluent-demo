@@ -73,15 +73,18 @@ def dest_env(name: str, dest: str | None = None, default: str = "", strict: bool
     return os.getenv(name, default).strip()
 
 
-def role_env(name: str, dest: str | None, entity: str, action: str | None) -> str:
-    """Read `<DEST>_<ENTITY>_<ACTION>_<name>` (no DEST part for 'default'); "" if unset."""
+def role_env(name: str, dest: str | None, entity: str, action: str | None,
+             profile: str | None = None) -> str:
+    """Read `<DEST>_[<PROFILE>_]<ENTITY>_<ACTION>_<name>` (no DEST part for 'default')."""
     if not action:
         return ""
-    return os.getenv(_prefix(dest, entity, action) + name, "").strip()
+    parts = ([profile] if profile else []) + [entity, action]
+    return os.getenv(_prefix(dest, *parts) + name, "").strip()
 
 
 def load_connection_config(env_file: Path = ENV_FILE, dest: str | None = None,
-                           entity: str = "transaction", action: str | None = None) -> dict:
+                           entity: str = "transaction", action: str | None = None,
+                           profile: str | None = None) -> dict:
     """Read connection settings for `dest` and one role (entity + action) from .env.
 
     Lookup order for the API key/secret (always as a pair, never from another destination):
@@ -91,23 +94,34 @@ def load_connection_config(env_file: Path = ENV_FILE, dest: str | None = None,
       1. <DEST>_<ENTITY>_<ACTION>_TOPIC / _GROUP_ID / _USE_GROUP
       2. the destination-level variable (KAFKA_TOPIC / CUSTOMER_TOPIC, KAFKA_GROUP_ID /
          CUSTOMER_GROUP_ID, KAFKA_USE_GROUP), then the plain one, then the built-in default.
+    With a profile (an extra client identity such as "partnerA"), the same variables are
+    read as <DEST>_<PROFILE>_<ENTITY>_<ACTION>_*. The API key/secret and the TOPIC come ONLY
+    from the profile (all required), never from the base role or destination level, so one
+    client can never silently run with another client's credentials or read another
+    client's topic. Group id and use-group check the profile first, then fall back as above.
     """
     load_dotenv(env_file)
     dest = dest or os.getenv("KAFKA_DEST", DEFAULT_DEST).strip() or DEFAULT_DEST
     topic_var, topic_default, group_var, group_default = ENTITIES[entity]
 
     def role(name):
-        return role_env(name, dest, entity, action)
+        return (profile and role_env(name, dest, entity, action, profile)) \
+            or role_env(name, dest, entity, action)
 
-    api_key, api_secret = role("API_KEY"), role("API_SECRET")
-    if not (api_key or api_secret):
-        api_key = dest_env("KAFKA_API_KEY", dest, strict=True)
-        api_secret = dest_env("KAFKA_API_SECRET", dest, strict=True)
+    if profile:
+        api_key = role_env("API_KEY", dest, entity, action, profile)
+        api_secret = role_env("API_SECRET", dest, entity, action, profile)
+    else:
+        api_key, api_secret = role("API_KEY"), role("API_SECRET")
+        if not (api_key or api_secret):
+            api_key = dest_env("KAFKA_API_KEY", dest, strict=True)
+            api_secret = dest_env("KAFKA_API_SECRET", dest, strict=True)
     use_group = role("USE_GROUP") or dest_env("KAFKA_USE_GROUP", dest, "true")
     cfg = {
         "dest": dest,
         "entity": entity,
         "action": action,
+        "profile": profile,
         "bootstrap_servers": dest_env("KAFKA_BOOTSTRAP_SERVERS", dest, strict=True),
         "security_protocol": dest_env("KAFKA_SECURITY_PROTOCOL", dest, "SASL_SSL").upper(),
         "sasl_mechanism": dest_env("KAFKA_SASL_MECHANISM", dest, "PLAIN").upper(),
@@ -115,7 +129,8 @@ def load_connection_config(env_file: Path = ENV_FILE, dest: str | None = None,
         "api_secret": api_secret,
         "ssl_ca_location": dest_env("KAFKA_SSL_CA_LOCATION", dest, strict=True),
         "ssl_verify": dest_env("KAFKA_SSL_VERIFY", dest, "true").lower() not in ("false", "0", "no"),
-        "topic": role("TOPIC") or dest_env(topic_var, dest, topic_default),
+        "topic": (role_env("TOPIC", dest, entity, action, profile) if profile
+                  else role("TOPIC") or dest_env(topic_var, dest, topic_default)),
         "group_id": role("GROUP_ID") or dest_env(group_var, dest, group_default),
         "use_group": use_group.lower() not in ("false", "0", "no"),
         "offset_reset": dest_env("KAFKA_AUTO_OFFSET_RESET", dest, "earliest"),
@@ -125,13 +140,62 @@ def load_connection_config(env_file: Path = ENV_FILE, dest: str | None = None,
     if not cfg["bootstrap_servers"]:
         missing.append(dest_level + "BOOTSTRAP_SERVERS")
     if cfg["security_protocol"].startswith("SASL") and not (api_key and api_secret):
-        scoped = _prefix(dest, entity, action) if action else dest_level
-        missing.append(f"API key and secret ({scoped}API_KEY/{scoped}API_SECRET, "
-                       f"or {dest_level}API_KEY/{dest_level}API_SECRET)")
+        if profile:
+            scoped = _prefix(dest, profile, entity, action or "")
+            missing.append(f"API key and secret for profile '{profile}' "
+                           f"({scoped}API_KEY/{scoped}API_SECRET)")
+        else:
+            scoped = _prefix(dest, entity, action) if action else dest_level
+            missing.append(f"API key and secret ({scoped}API_KEY/{scoped}API_SECRET, "
+                           f"or {dest_level}API_KEY/{dest_level}API_SECRET)")
+    if profile and not cfg["topic"]:
+        missing.append(f"topic for profile '{profile}' "
+                       f"({_prefix(dest, profile, entity, action or '')}TOPIC)")
     if missing:
         raise ValueError(f"Destination '{dest}': missing required settings in {env_file}: "
                          + "; ".join(missing))
     return cfg
+
+
+def print_resolved_settings(cfg: dict, conf: dict) -> None:
+    """Show the resolved settings (secrets masked) so env var mix-ups are visible.
+
+    Shared by publishers and consumers (--debug).
+    """
+    key = cfg["api_key"]
+    lines = [
+        "[debug] resolved settings:",
+        f"  dest={cfg['dest']} entity={cfg['entity']} action={cfg['action']}"
+        f" profile={cfg['profile'] or '-'}",
+        f"  topic={cfg['topic']}",
+    ]
+    if cfg["action"] == "consume":
+        lines += [
+            f"  use_group={cfg['use_group']} group.id={cfg['group_id']}"
+            f"{'' if cfg['use_group'] else '  (ignored: partitions are assigned directly)'}",
+            f"  auto.offset.reset={cfg['offset_reset']}",
+        ]
+    hosts = cfg["bootstrap_servers"].split(",")
+    lines += [
+        f"  security.protocol={conf['security.protocol']} "
+        f"sasl.mechanisms={conf.get('sasl.mechanisms')}",
+        f"  sasl.username={key[:8]}...{key[-4:]} (len {len(key)}) "
+        f"password len={len(cfg['api_secret'])}",
+        f"  ssl.ca.location={conf.get('ssl.ca.location')}",
+        f"  bootstrap={hosts[0]} (+{len(hosts) - 1} more)",
+    ]
+    print("\n".join(lines), file=sys.stderr)
+
+
+def add_profile_args(parser: argparse.ArgumentParser, action: str) -> None:
+    """--profile and --debug, identical for publishers (action 'publish') and consumers."""
+    parser.add_argument(
+        "-p", "--profile", default=None, metavar="NAME",
+        help=f"extra client identity: reads <DEST>_<NAME>_<ENTITY>_{action.upper()}_* "
+             "(own API key/secret and topic, all required) instead of the base role")
+    parser.add_argument(
+        "--debug", action="store_true",
+        help="print the resolved settings (secrets masked) before connecting")
 
 
 def build_client_config(cfg: dict) -> dict:
@@ -158,21 +222,26 @@ def build_client_config(cfg: dict) -> dict:
 class TransactionPublisher:
     """Generates banking transactions and publishes them as JSON."""
 
-    def __init__(self, cfg: dict, topic: str | None = None):
+    entity = "transaction"
+
+    def __init__(self, cfg: dict, debug: bool = False):
         self.dest = cfg["dest"]
-        self.topic = topic or cfg["topic"]
+        self.topic = cfg["topic"]
         self._faker = Faker()
         self._sent = 0
         self._failed = 0
-        self._producer = Producer({
+        conf = {
             **build_client_config(cfg),
             "acks": "all",
             "enable.idempotence": False,
-        })
+        }
+        if debug:
+            print_resolved_settings(cfg, conf)
+        self._producer = Producer(conf)
 
     @classmethod
-    def from_env(cls, env_file: Path = ENV_FILE, dest: str | None = None) -> "TransactionPublisher":
-        return cls(load_connection_config(env_file, dest, "transaction", "publish"))
+    def from_env(cls, dest=None, debug: bool = False, profile=None) -> "TransactionPublisher":
+        return cls(load_connection_config(ENV_FILE, dest, cls.entity, "publish", profile), debug)
 
     def generate_transaction(self) -> dict:
         """Build one record shaped like banking-transactions.json."""
@@ -246,16 +315,17 @@ def add_publish_args(parser: argparse.ArgumentParser) -> None:
         help="destination to publish to; repeat to publish to several "
              "(default: $KAFKA_DEST or 'default')",
     )
+    add_profile_args(parser, "publish")
 
 
-def run_publish(args, parser, publisher_cls, entity: str = "transaction") -> int:
-    """Publish args.count messages of `entity` to every requested destination."""
+def run_publish(args, parser, publisher_cls) -> int:
+    """Publish args.count messages to every requested destination."""
     if args.count < 1:
         parser.error("--count must be >= 1")
     exit_code = 0
     for dest in args.dest or [None]:
         try:
-            publisher = publisher_cls(load_connection_config(dest=dest, entity=entity, action="publish"))
+            publisher = publisher_cls.from_env(dest, args.debug, args.profile)
         except ValueError as exc:
             print(exc, file=sys.stderr)
             return 1

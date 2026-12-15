@@ -2,7 +2,8 @@
 
 Connection details come from the .env file. Topic: CUSTOMER_TOPIC (default
 customer_data), or <DEST>_CUSTOMER_PUBLISH_TOPIC for one destination. Credentials can
-be given per role with <DEST>_CUSTOMER_PUBLISH_API_KEY / _API_SECRET (see README.md).
+be given per role with <DEST>_CUSTOMER_PUBLISH_API_KEY / _API_SECRET. Use --profile NAME
+for an extra identity (<DEST>_<NAME>_CUSTOMER_PUBLISH_*, see README.md).
 All PII is synthetic: SSNs use the never-issued 9xx area range, phones use the
 fictional 555-01xx range, emails use example.com.
 
@@ -24,6 +25,8 @@ from transaction_publisher import TransactionPublisher, add_publish_args, run_pu
 
 class CustomerPublisher(TransactionPublisher):
     """Publishes flat customer records keyed by customerId."""
+
+    entity = "customer"
 
     def __init__(self, *args, **kwargs):
         super().__init__(*args, **kwargs)
@@ -79,7 +82,7 @@ class CustomerPublisher(TransactionPublisher):
 def main() -> int:
     parser = argparse.ArgumentParser(description="Publish customer messages to Kafka.")
     add_publish_args(parser)
-    return run_publish(parser.parse_args(), parser, CustomerPublisher, "customer")
+    return run_publish(parser.parse_args(), parser, CustomerPublisher)
 
 
 if __name__ == "__main__":

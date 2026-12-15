@@ -82,6 +82,46 @@ joining a group. Offsets are not committed, so every run starts at `KAFKA_AUTO_O
 (`earliest` = from the beginning of the topic). Publish through the raw cluster
 (`--dest default`) and consume through the gateway (`--dest gateway`).
 
+### Per-role settings and several consumers
+
+Each of the four roles (transaction/customer x publish/consume) can have its own API key,
+secret, topic and group. For the gateway the variables are
+`GATEWAY_<TRANSACTION|CUSTOMER>_<PUBLISH|CONSUME>_<API_KEY|API_SECRET|TOPIC|GROUP_ID|USE_GROUP>`.
+Credentials always come as a pair, and a gateway role never falls back to the Confluent key.
+
+To run several clients of the same data, each with its own credentials and/or topic, do not
+copy the code. Add a **profile** (any name) and select it with `--profile`. It works the same
+way for all four scripts; the variable is `GATEWAY_<PROFILE>_<ENTITY>_<ACTION>_<SETTING>`:
+
+```
+# .env: only what differs. Bootstrap, CA and TLS settings are shared from GATEWAY_KAFKA_*
+GATEWAY_PARTNERA_CUSTOMER_CONSUME_API_KEY=app-aaaa
+GATEWAY_PARTNERA_CUSTOMER_CONSUME_API_SECRET=...
+GATEWAY_PARTNERA_CUSTOMER_CONSUME_TOPIC=ConfluentSaaSDemo_vCustomer_partnerA   # required
+GATEWAY_PARTNERA_CUSTOMER_CONSUME_GROUP_ID=partnerA-cus      # optional
+
+# the same pattern for the other roles
+GATEWAY_PARTNERA_CUSTOMER_PUBLISH_API_KEY=...        # customer_publisher.py
+GATEWAY_PARTNERA_TRANSACTION_CONSUME_API_KEY=...     # transaction_consumer.py
+GATEWAY_PARTNERA_TRANSACTION_PUBLISH_API_KEY=...     # transaction_publisher.py
+```
+
+```
+python customer_consumer.py    --dest gateway --profile partnerA
+python customer_publisher.py   --dest gateway --profile partnerA -n 5
+python transaction_consumer.py --dest gateway --profile partnerB     # run in another terminal
+python customer_consumer.py    --dest gateway --profile partnerA --debug   # show resolved settings
+```
+
+A profile takes its API key, secret **and topic** only from its own variables; nothing is
+inherited from the base role, so a profile can never run with another client's credentials or
+read another client's topic. A missing key, secret or topic is an error that names the variable
+to set. For consumers, group id and `USE_GROUP` still fall back to the base role, then the
+destination-level values (set `..._GROUP_ID` per profile if two clients must not share a
+consumer group). `--debug` prints the resolved topic, group, user name (masked) and CA file; it
+works on publishers and consumers alike. With several `--dest` on a publisher, `--profile`
+applies to every destination, so each of them needs that profile's variables.
+
 ### Event gateway TLS certificate
 
 The gateway uses a self-signed CA. Save its PEM certificate (the

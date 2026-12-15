@@ -18,7 +18,10 @@ import time
 
 from confluent_kafka import OFFSET_BEGINNING, OFFSET_END, Consumer, KafkaError, TopicPartition
 
-from transaction_publisher import ENV_FILE, build_client_config, load_connection_config
+from transaction_publisher import (
+    ENV_FILE, add_profile_args, build_client_config, load_connection_config,
+    print_resolved_settings,
+)
 
 
 FATAL_ERRORS = {
@@ -52,33 +55,12 @@ class TransactionConsumer:
         if not self.use_group:
             conf["enable.auto.commit"] = False
         if debug:
-            self._print_debug(cfg, conf)
+            print_resolved_settings(cfg, conf)
         self._consumer = Consumer(conf)
 
-    @staticmethod
-    def _print_debug(cfg: dict, conf: dict) -> None:
-        """Show the resolved settings (secrets masked) so env var mix-ups are visible."""
-        key = cfg["api_key"]
-        print(
-            "[debug] resolved settings:\n"
-            f"  dest={cfg['dest']} entity={cfg['entity']} action={cfg['action']}\n"
-            f"  topic={cfg['topic']}\n"
-            f"  use_group={cfg['use_group']} group.id={conf['group.id']}"
-            f"{'' if cfg['use_group'] else '  (ignored: partitions are assigned directly)'}\n"
-            f"  auto.offset.reset={cfg['offset_reset']}\n"
-            f"  security.protocol={conf['security.protocol']} "
-            f"sasl.mechanisms={conf.get('sasl.mechanisms')}\n"
-            f"  sasl.username={key[:8]}...{key[-4:]} (len {len(key)}) "
-            f"password len={len(cfg['api_secret'])}\n"
-            f"  ssl.ca.location={conf.get('ssl.ca.location')}\n"
-            f"  bootstrap={cfg['bootstrap_servers'].split(',')[0]} "
-            f"(+{len(cfg['bootstrap_servers'].split(',')) - 1} more)",
-            file=sys.stderr,
-        )
-
     @classmethod
-    def from_env(cls, dest=None, debug: bool = False) -> "TransactionConsumer":
-        return cls(load_connection_config(ENV_FILE, dest, cls.entity, "consume"), debug)
+    def from_env(cls, dest=None, debug: bool = False, profile=None) -> "TransactionConsumer":
+        return cls(load_connection_config(ENV_FILE, dest, cls.entity, "consume", profile), debug)
 
     def _assign_all_partitions(self):
         """Read every partition directly, without joining a consumer group.
@@ -163,14 +145,13 @@ def add_consume_args(parser: argparse.ArgumentParser) -> None:
                         help="stop after this many seconds without a message")
     parser.add_argument("-d", "--dest", default=None, metavar="NAME",
                         help="destination to consume from (default: $KAFKA_DEST or 'default')")
-    parser.add_argument("--debug", action="store_true",
-                        help="print the resolved settings (secrets masked) before connecting")
+    add_profile_args(parser, "consume")
 
 
 def run_consume(args, build_consumer) -> int:
     """Build a consumer from args and run it, mapping errors to exit codes."""
     try:
-        consumer = build_consumer(args.dest, args.debug)
+        consumer = build_consumer(args.dest, args.debug, args.profile)
     except ValueError as exc:
         print(exc, file=sys.stderr)
         return 1
